@@ -1,0 +1,150 @@
+/* Cube Pets overlay: cheerful, blocky, and out of the way of the game. No web fonts, no images, so the
+   page is a couple of files a browser can load offline. */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: #b9e5fb;
+  color: #21323c;
+  font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+#view {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  cursor: pointer;
+}
+
+body.playing #view {
+  cursor: crosshair;
+}
+
+#hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  transition: opacity 180ms ease;
+}
+
+#hud.muted #counter,
+#hud.muted #controls {
+  opacity: 0.55;
+}
+
+#counter {
+  position: absolute;
+  top: 18px;
+  left: 18px;
+  padding: 9px 15px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 3px solid #ffd166;
+  box-shadow: 0 4px 0 rgba(33, 50, 60, 0.18);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+#pets-count {
+  color: #ef7b45;
+}
+
+#controls {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(33, 50, 60, 0.55);
+  color: #f4fbff;
+  font-size: 13px;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+#crosshair {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 0 0 1px rgba(33, 50, 60, 0.35);
+}
+
+#crosshair::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 3px;
+  height: 3px;
+  margin: -1.5px 0 0 -1.5px;
+  border-radius: 50%;
+  background: #fff;
+}
+
+#start-card {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(460px, calc(100vw - 48px));
+  padding: 26px 30px 22px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 4px solid #ffd166;
+  box-shadow: 0 12px 0 rgba(33, 50, 60, 0.16), 0 24px 60px rgba(33, 50, 60, 0.25);
+  text-align: center;
+}
+
+#start-card h1 {
+  margin: 0 0 6px;
+  font-size: 44px;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  color: #ef7b45;
+  text-shadow: 0 3px 0 #ffd166;
+}
+
+#start-card .lede {
+  margin: 10px 0 18px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: #3a4d58;
+}
+
+#start-card .cta {
+  display: inline-block;
+  margin: 0;
+  padding: 9px 22px;
+  border-radius: 999px;
+  background: #4fbf5f;
+  color: #fff;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  box-shadow: 0 4px 0 #2f8f42;
+}
+
+.hidden {
+  display: none !important;
+}
+
+noscript {
+  position: fixed;
+  inset: auto 0 40% 0;
+  text-align: center;
+  font-weight: 700;
+}

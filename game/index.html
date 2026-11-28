@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Cube Pets</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+
+    <div id="hud">
+      <div id="counter">Pets following: <span id="pets-count">0</span></div>
+      <div id="crosshair"></div>
+      <p id="controls">WASD walk &middot; Mouse look &middot; Space jump &middot; Left click mine a block</p>
+    </div>
+
+    <div id="start-card" class="hidden">
+      <h1>Cube Pets</h1>
+      <p class="lede">Every block you mine pops out as a little cube pet and hops along behind you.</p>
+      <p class="cta">Click to play</p>
+    </div>
+
+    <noscript>Cube Pets needs JavaScript turned on.</noscript>
+    <script type="module" src="src/main.js"></script>
+  </body>
+</html>
