@@ -4,22 +4,43 @@
 
 # Cube Pets
 
-Cube Pets is a small first-person voxel sandbox on an island. You mine blocks, and the blocks
-you mine do not disappear: each one shrinks and hops away as a little cube pet that trails after
-you, so the more you dig, the longer your cheerful parade of blocks becomes.
+Cube Pets is a first-person voxel sandbox on a small floating island, and its one
+rule is simple: **blocks are alive**. Break one and it does not vanish — it pops
+up as a cube-shaped pet with eyes and a name, then follows you around in a
+wobbly parade. Those pets are also your building material. Placing a block
+spends a pet of that species, so every wall you raise makes your parade a little
+smaller.
 
-Everything is plain HTML, CSS and JavaScript ES modules: no libraries, no network calls, no build
-step. The world is a seeded voxel island, rendered with a hand-written WebGL renderer, and the whole
-game is a handful of small modules under `game/src/`.
+That trade is the heart of the game. At night a cold purple **Gloom** settles
+over the island, and your warmth drains unless you are standing in the Hearth's
+light. A big parade keeps you warm out in the dark, but offering pets to the
+Hearth — the way to finish the game — spends exactly what protects you. You
+choose, all night long, between progress and safety.
 
 ## How to play
 
-- **Click the page** to lock the mouse.
-- **Mouse** looks around, **W A S D** walks, **Space** jumps.
-- **Left click** mines the block under the crosshair (up to six blocks away).
-- Every mined block becomes a **cube pet** that lands, hops and follows you in a loose trailing
-  line, grounded on the terrain under its own column.
-- The badge in the corner keeps score: **Pets following: N**.
+- **Click** the page once to lock the mouse. **Mouse** looks, **W A S D** walks,
+  **Space** jumps, **Shift** sprints.
+- **Left click** mines the block under the crosshair, or pets a companion if one
+  is under it. Every mined block becomes a new pet of that species.
+- **Right click** places the selected species as a block, consuming one pet.
+  Pick a species with **1–8** or the **mouse wheel**; the roster along the
+  bottom shows what you have.
+- **F** pets the nearest companion (hearts, a chirp, a little warmth).
+- Bring pets to the glowing **Hearth** in the middle of the island and press
+  **E** to offer one. Offer **24** and the island wakes up — that is the win.
+- At night, watch the **Warmth** meter. Standing by the Hearth refills it;
+  outside its ring, a large parade slows the drain. If warmth reaches zero, the
+  Gloom takes you. Walk off the island and the void spits you back, colder.
+- **M** mutes. **Esc** pauses. The ending screen has a restart that grows a
+  brand new island.
+
+## What is in the world
+
+The island is generated from one seed: rolling sward hills, loam and slate
+layers, dune beaches, pink bloom trees, glowing gleam spikes and blocky clouds
+drifting overhead. The Hearth sits on a slate plateau with four lamp posts. All
+eight species can be mined, carried as pets and placed again.
 
 ## Run it
 
@@ -27,12 +48,13 @@ game is a handful of small modules under `game/src/`.
 node serve.ts
 ```
 
-Then open <http://localhost:8080>. The game lives in `game/` and is plain static files, so any
-static server works too.
+Open <http://localhost:8080>. There is no build step: the game is plain
+`index.html`, CSS and ES modules under `game/`, with a hand-written WebGL
+renderer and no libraries at all.
 
-Screenshots can be staged deterministically with `?shot=start`, `?shot=play` or `?shot=end`, plus
-`&seed=<number>` for a different island; the page sets `window.__shotReady` once a staged scene has
-finished rendering.
+For the three screenshots, the page accepts `?shot=start`, `?shot=play` or
+`?shot=end` (plus `&seed=<number>`), stages a scene and sets
+`window.__shotReady` when it has rendered.
 
 ## Hand in
 
@@ -40,5 +62,6 @@ finished rendering.
 mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 ```
 
-`main.ts` copies `game/` and `screenshots/` into the output directory and writes `dossier.json`
-there with the vendored make.fun helper.
+`main.ts` copies `game/` and `screenshots/` into the output directory and writes
+`dossier.json` there with the vendored make.fun helper. Keep
+`vendor/makefun-game.ts` untouched.

@@ -1,257 +1,309 @@
-// The renderer: one WebGL context, three tiny shader programs, and everything drawn in a handful of
-// calls. Terrain and sea are static buffers rebuilt only when a block changes; pets are the unit cube
-// drawn once per pet with a scale and a colour.
+// A small hand-written WebGL 1 renderer: one flat-colour solid shader for the
+// island and everything that moves on it, and one fullscreen sky shader with a
+// sun, a moon and procedural stars. No textures, no libraries.
 
-import { SKY, WATER_ALPHA, WATER_COLOR } from './config.js';
-import { cubeGeometry, TERRAIN_STRIDE, CUBE_STRIDE } from './mesher.js';
-import { model, perspective, view } from './mat4.js';
+import { WORLD, SKY } from './config.js';
+import * as mat4 from './mat4.js';
+import { meshChunk } from './mesher.js';
 
-const TERRAIN_VS = `
+const SOLID_VERT = `
 attribute vec3 aPos;
 attribute vec3 aColor;
-attribute float aShade;
-uniform mat4 uProj;
-uniform mat4 uView;
+attribute float aGlow;
+uniform mat4 uViewProj;
+uniform vec3 uEye;
 varying vec3 vColor;
-varying float vShade;
-varying float vFog;
+varying float vGlow;
+varying float vDistance;
 void main() {
-  vec4 seen = uView * vec4(aPos, 1.0);
-  gl_Position = uProj * seen;
+  vec4 view = uViewProj * vec4(aPos, 1.0);
+  gl_Position = view;
   vColor = aColor;
-  vShade = aShade;
-  vFog = clamp((-seen.z - 30.0) / 60.0, 0.0, 1.0);
-}
-`;
+  vGlow = aGlow;
+  vDistance = length(aPos - uEye);
+}`;
 
-const TERRAIN_FS = `
+const SOLID_FRAG = `
 precision mediump float;
-uniform vec3 uSky;
+uniform vec3 uFogColor;
+uniform float uFogNear;
+uniform float uFogFar;
 varying vec3 vColor;
-varying float vShade;
-varying float vFog;
+varying float vGlow;
+varying float vDistance;
 void main() {
-  vec3 lit = vColor * vShade;
-  gl_FragColor = vec4(mix(lit, uSky, vFog * 0.55), 1.0);
-}
-`;
+  float fog = smoothstep(uFogNear, uFogFar, vDistance) * (1.0 - vGlow * 0.72);
+  gl_FragColor = vec4(mix(vColor, uFogColor, fog), 1.0);
+}`;
 
-const WATER_VS = `
-attribute vec3 aPos;
-attribute float aShade;
-uniform mat4 uProj;
-uniform mat4 uView;
-varying float vShade;
+const SKY_VERT = `
+attribute vec2 aNdc;
+varying vec2 vNdc;
 void main() {
-  gl_Position = uProj * uView * vec4(aPos, 1.0);
-  vShade = aShade;
-}
-`;
+  vNdc = aNdc;
+  gl_Position = vec4(aNdc, 0.999, 1.0);
+}`;
 
-const WATER_FS = `
+const SKY_FRAG = `
 precision mediump float;
-uniform vec3 uColor;
-uniform float uAlpha;
-varying float vShade;
-void main() {
-  gl_FragColor = vec4(uColor * vShade, uAlpha);
-}
-`;
+varying vec2 vNdc;
+uniform mat4 uInvViewProj;
+uniform vec3 uEye;
+uniform vec3 uZenith;
+uniform vec3 uHorizon;
+uniform vec3 uSunDir;
+uniform vec3 uSunColor;
+uniform float uNight;
 
-const PET_VS = `
-attribute vec3 aPos;
-attribute float aShade;
-uniform mat4 uProj;
-uniform mat4 uView;
-uniform mat4 uModel;
-varying float vShade;
-void main() {
-  gl_Position = uProj * uView * uModel * vec4(aPos, 1.0);
-  vShade = aShade;
+float hash13(vec3 p) {
+  p = fract(p * 0.1031);
+  p += dot(p, p.yzx + 33.33);
+  return fract((p.x + p.y) * p.z);
 }
-`;
 
-const PET_FS = `
-precision mediump float;
-uniform vec3 uColor;
-varying float vShade;
 void main() {
-  gl_FragColor = vec4(uColor * vShade, 1.0);
-}
-`;
+  vec4 nearPoint = uInvViewProj * vec4(vNdc, -1.0, 1.0);
+  vec4 farPoint = uInvViewProj * vec4(vNdc, 1.0, 1.0);
+  vec3 ray = normalize(farPoint.xyz / farPoint.w - nearPoint.xyz / nearPoint.w);
+  float height = clamp(ray.y, -1.0, 1.0);
 
-/** Compiles one shader stage, throwing with the driver's log when it will not build. */
+  vec3 color = mix(uHorizon, uZenith, smoothstep(-0.02, 0.72, height));
+
+  vec3 cell = floor(ray * 190.0);
+  float sparkle = step(0.9962, hash13(cell));
+  sparkle *= smoothstep(0.02, 0.3, height) * uNight;
+  color += vec3(sparkle) * (0.55 + 0.45 * hash13(cell + 7.0));
+
+  float sun = max(dot(ray, uSunDir), 0.0);
+  color += uSunColor * pow(sun, 1600.0) * 2.6;
+  color += uSunColor * pow(sun, 20.0) * 0.14;
+
+  float moon = max(dot(ray, -uSunDir), 0.0);
+  color += vec3(0.80, 0.85, 1.0) * pow(moon, 2200.0) * uNight * 2.4;
+  color += vec3(0.42, 0.48, 0.7) * pow(moon, 60.0) * uNight * 0.16;
+
+  gl_FragColor = vec4(color, 1.0);
+}`;
+
 function compile(gl, type, source) {
   const shader = gl.createShader(type);
   gl.shaderSource(shader, source);
   gl.compileShader(shader);
   if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-    throw new Error(`shader: ${gl.getShaderInfoLog(shader)}`);
+    console.error('shader failed:', gl.getShaderInfoLog(shader));
+    throw new Error('shader compile failed');
   }
   return shader;
 }
 
-/** Links a vertex and fragment shader into a program. */
-function link(gl, vertexSource, fragmentSource) {
-  const program = gl.createProgram();
-  gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, vertexSource));
-  gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, fragmentSource));
-  gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    throw new Error(`program: ${gl.getProgramInfoLog(program)}`);
+function program(gl, vert, frag) {
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl, gl.VERTEX_SHADER, vert));
+  gl.attachShader(p, compile(gl, gl.FRAGMENT_SHADER, frag));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+    console.error('link failed:', gl.getProgramInfoLog(p));
+    throw new Error('program link failed');
   }
-  return program;
-}
-
-/** Finds a program's attribute and uniform locations once, by name. */
-function locations(gl, program, attributes, uniforms) {
-  const found = { attributes: {}, uniforms: {} };
-  for (const name of attributes) found.attributes[name] = gl.getAttribLocation(program, name);
-  for (const name of uniforms) found.uniforms[name] = gl.getUniformLocation(program, name);
-  return found;
+  return p;
 }
 
 export class Renderer {
-  constructor(canvas) {
-    const gl = canvas.getContext('webgl', { antialias: true, alpha: false, depth: true });
-    if (!gl) throw new Error('this browser gives the game no WebGL context');
-    this.gl = gl;
+  constructor(canvas, world) {
     this.canvas = canvas;
-    this.proj = new Float32Array(16);
-    this.viewMatrix = new Float32Array(16);
-    this.modelMatrix = new Float32Array(16);
+    const gl = canvas.getContext('webgl', { antialias: true, alpha: false });
+    if (!gl) throw new Error('This browser has no WebGL. Cube Pets needs it.');
+    this.gl = gl;
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.BACK);
 
-    // Locations are looked up once, at startup: a per-frame getAttribLocation string walk is pointless.
-    this.terrainProgram = link(gl, TERRAIN_VS, TERRAIN_FS);
-    this.terrainLoc = locations(gl, this.terrainProgram, ['aPos', 'aColor', 'aShade'], ['uProj', 'uView', 'uSky']);
-    this.waterProgram = link(gl, WATER_VS, WATER_FS);
-    this.waterLoc = locations(gl, this.waterProgram, ['aPos', 'aShade'], ['uProj', 'uView', 'uColor', 'uAlpha']);
-    this.petProgram = link(gl, PET_VS, PET_FS);
-    this.petLoc = locations(gl, this.petProgram, ['aPos', 'aShade'], ['uProj', 'uView', 'uModel', 'uColor']);
-    this.handles = {
-      terrain: this.attribHandles(this.terrainProgram, this.terrainLoc.attributes),
-      water: this.attribHandles(this.waterProgram, this.waterLoc.attributes),
-      pet: this.attribHandles(this.petProgram, this.petLoc.attributes),
+    this.solid = program(gl, SOLID_VERT, SOLID_FRAG);
+    this.solidLoc = {
+      pos: gl.getAttribLocation(this.solid, 'aPos'),
+      color: gl.getAttribLocation(this.solid, 'aColor'),
+      glow: gl.getAttribLocation(this.solid, 'aGlow'),
+      viewProj: gl.getUniformLocation(this.solid, 'uViewProj'),
+      eye: gl.getUniformLocation(this.solid, 'uEye'),
+      fogColor: gl.getUniformLocation(this.solid, 'uFogColor'),
+      fogNear: gl.getUniformLocation(this.solid, 'uFogNear'),
+      fogFar: gl.getUniformLocation(this.solid, 'uFogFar'),
     };
 
-    this.terrainBuffer = gl.createBuffer();
-    this.waterBuffer = gl.createBuffer();
-    this.cubeBuffer = gl.createBuffer();
-    this.terrainCount = 0;
-    this.waterCount = 0;
+    this.sky = program(gl, SKY_VERT, SKY_FRAG);
+    this.skyLoc = {
+      ndc: gl.getAttribLocation(this.sky, 'aNdc'),
+      inv: gl.getUniformLocation(this.sky, 'uInvViewProj'),
+      eye: gl.getUniformLocation(this.sky, 'uEye'),
+      zenith: gl.getUniformLocation(this.sky, 'uZenith'),
+      horizon: gl.getUniformLocation(this.sky, 'uHorizon'),
+      sunDir: gl.getUniformLocation(this.sky, 'uSunDir'),
+      sunColor: gl.getUniformLocation(this.sky, 'uSunColor'),
+      night: gl.getUniformLocation(this.sky, 'uNight'),
+    };
 
-    const cube = cubeGeometry();
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.cubeBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, cube.vertices, gl.STATIC_DRAW);
-    this.cubeCount = cube.count;
-    this.cubeStrideBytes = CUBE_STRIDE * 4;
-    this.terrainStrideBytes = TERRAIN_STRIDE * 4;
+    this.skyBuffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.skyBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]), gl.STATIC_DRAW);
+    this.skyVertexCount = 6;
 
-    gl.enable(gl.DEPTH_TEST);
-    gl.clearColor(SKY[0], SKY[1], SKY[2], 1);
+    this.dynamicBuffer = gl.createBuffer();
+    this.lineBuffer = gl.createBuffer();
+    this.chunks = new Map();
+    this.build(world);
   }
 
-  /** Uploads a freshly built island mesh. */
-  setTerrain(mesh) {
+  build(world) {
     const gl = this.gl;
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.terrainBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, mesh.vertices, gl.DYNAMIC_DRAW);
-    this.terrainCount = mesh.count;
+    for (const chunk of this.chunks.values()) gl.deleteBuffer(chunk.buffer);
+    this.chunks = new Map();
+    const count = Math.ceil(WORLD.sizeX / WORLD.chunk);
+    for (let cx = 0; cx < count; cx++) {
+      for (let cz = 0; cz < count; cz++) this.rebuildChunk(world, cx, cz);
+    }
   }
 
-  /** Uploads the sea surface. */
-  setWater(mesh) {
+  rebuildChunk(world, cx, cz) {
     const gl = this.gl;
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.waterBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, mesh.vertices, gl.STATIC_DRAW);
-    this.waterCount = mesh.count;
+    const key = `${cx},${cz}`;
+    const old = this.chunks.get(key);
+    if (old) {
+      gl.deleteBuffer(old.buffer);
+      this.chunks.delete(key);
+    }
+    const data = meshChunk(world, cx, cz);
+    if (data.length === 0) return;
+    const buffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    this.chunks.set(key, { buffer, vertices: data.length / 7 });
   }
 
-  /** Matches the drawing buffer to the canvas' CSS size (at most 2x, for speed on big screens). */
+  // After an edit, refresh the chunk it happened in and any neighbour it touches.
+  rebuildAround(world, x, z) {
+    const cx = Math.floor(x / WORLD.chunk);
+    const cz = Math.floor(z / WORLD.chunk);
+    this.rebuildChunk(world, cx, cz);
+    const localX = x - cx * WORLD.chunk;
+    const localZ = z - cz * WORLD.chunk;
+    if (localX === 0) this.rebuildChunk(world, cx - 1, cz);
+    if (localX === WORLD.chunk - 1) this.rebuildChunk(world, cx + 1, cz);
+    if (localZ === 0) this.rebuildChunk(world, cx, cz - 1);
+    if (localZ === WORLD.chunk - 1) this.rebuildChunk(world, cx, cz + 1);
+  }
+
   resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const width = Math.max(1, Math.round(this.canvas.clientWidth * dpr));
-    const height = Math.max(1, Math.round(this.canvas.clientHeight * dpr));
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.6);
+    const width = Math.max(1, Math.floor(this.canvas.clientWidth * dpr));
+    const height = Math.max(1, Math.floor(this.canvas.clientHeight * dpr));
     if (this.canvas.width !== width || this.canvas.height !== height) {
       this.canvas.width = width;
       this.canvas.height = height;
     }
+    this.gl.viewport(0, 0, width, height);
+    return width / height;
   }
 
-  /** Turns a program's attribute locations into plain numbers, once. */
-  attribHandles(program, attributes) {
-    const handles = {};
-    for (const [name, location] of Object.entries(attributes)) {
-      handles[name] = location >= 0 ? location : null;
-    }
-    return handles;
-  }
-
-  /** Points one attribute of the currently bound ARRAY_BUFFER at a slice of the vertex data. */
-  attribute(location, size, strideBytes, offsetBytes) {
-    if (location === null) return;
+  bindSolid(vertices) {
     const gl = this.gl;
-    gl.enableVertexAttribArray(location);
-    gl.vertexAttribPointer(location, size, gl.FLOAT, false, strideBytes, offsetBytes);
+    const loc = this.solidLoc;
+    gl.bindBuffer(gl.ARRAY_BUFFER, vertices);
+    gl.enableVertexAttribArray(loc.pos);
+    gl.vertexAttribPointer(loc.pos, 3, gl.FLOAT, false, 28, 0);
+    gl.enableVertexAttribArray(loc.color);
+    gl.vertexAttribPointer(loc.color, 3, gl.FLOAT, false, 28, 12);
+    gl.enableVertexAttribArray(loc.glow);
+    gl.vertexAttribPointer(loc.glow, 1, gl.FLOAT, false, 28, 24);
   }
 
-  /**
-   * Draws one frame: sky, island, sea, then every pet. `camera` is
-   * { position: [x, y, z], yaw, pitch, fov } and `pets` is the flock.
-   */
-  render(camera, pets) {
+  render(scene) {
     const gl = this.gl;
-    this.resize();
-    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    const aspect = this.resize();
+    const viewProj = mat4.multiply(
+      mat4.perspective(scene.fov ?? 1.22, aspect, 0.08, 240),
+      scene.view,
+    );
+    gl.clearColor(scene.sky.horizon[0], scene.sky.horizon[1], scene.sky.horizon[2], 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-    const aspect = this.canvas.width / this.canvas.height;
-    perspective(this.proj, camera.fov, aspect, 0.08, 260);
-    view(this.viewMatrix, camera.position, camera.yaw, camera.pitch);
+    // sky
+    gl.useProgram(this.sky);
+    gl.disable(gl.DEPTH_TEST);
+    gl.depthMask(false);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.skyBuffer);
+    gl.enableVertexAttribArray(this.skyLoc.ndc);
+    gl.vertexAttribPointer(this.skyLoc.ndc, 2, gl.FLOAT, false, 8, 0);
+    gl.uniformMatrix4fv(this.skyLoc.inv, false, mat4.invert(viewProj));
+    gl.uniform3fv(this.skyLoc.eye, scene.eye);
+    gl.uniform3fv(this.skyLoc.zenith, scene.sky.zenith);
+    gl.uniform3fv(this.skyLoc.horizon, scene.sky.horizon);
+    gl.uniform3fv(this.skyLoc.sunDir, scene.sky.sunDir);
+    gl.uniform3fv(this.skyLoc.sunColor, scene.sky.sunColor);
+    gl.uniform1f(this.skyLoc.night, scene.sky.night);
+    gl.drawArrays(gl.TRIANGLES, 0, this.skyVertexCount);
+    gl.depthMask(true);
+    gl.enable(gl.DEPTH_TEST);
 
-    // The island.
-    gl.useProgram(this.terrainProgram);
-    gl.uniformMatrix4fv(this.terrainLoc.uniforms.uProj, false, this.proj);
-    gl.uniformMatrix4fv(this.terrainLoc.uniforms.uView, false, this.viewMatrix);
-    gl.uniform3f(this.terrainLoc.uniforms.uSky, SKY[0], SKY[1], SKY[2]);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.terrainBuffer);
-    this.attribute(this.handles.terrain.aPos, 3, this.terrainStrideBytes, 0);
-    this.attribute(this.handles.terrain.aColor, 3, this.terrainStrideBytes, 12);
-    this.attribute(this.handles.terrain.aShade, 1, this.terrainStrideBytes, 24);
-    gl.drawArrays(gl.TRIANGLES, 0, this.terrainCount);
+    // solid world
+    gl.useProgram(this.solid);
+    gl.uniformMatrix4fv(this.solidLoc.viewProj, false, viewProj);
+    gl.uniform3fv(this.solidLoc.eye, scene.eye);
+    gl.uniform3fv(this.solidLoc.fogColor, scene.fogColor);
+    gl.uniform1f(this.solidLoc.fogNear, scene.fogNear ?? 30);
+    gl.uniform1f(this.solidLoc.fogFar, scene.fogFar ?? 108);
+    gl.enable(gl.CULL_FACE);
 
-    // The sea, blended over whatever it covers.
-    if (this.waterCount > 0) {
-      gl.useProgram(this.waterProgram);
-      gl.uniformMatrix4fv(this.waterLoc.uniforms.uProj, false, this.proj);
-      gl.uniformMatrix4fv(this.waterLoc.uniforms.uView, false, this.viewMatrix);
-      gl.uniform3f(this.waterLoc.uniforms.uColor, WATER_COLOR[0], WATER_COLOR[1], WATER_COLOR[2]);
-      gl.uniform1f(this.waterLoc.uniforms.uAlpha, WATER_ALPHA);
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      gl.depthMask(false);
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.waterBuffer);
-      this.attribute(this.handles.water.aPos, 3, CUBE_STRIDE * 4, 0);
-      this.attribute(this.handles.water.aShade, 1, CUBE_STRIDE * 4, 12);
-      gl.drawArrays(gl.TRIANGLES, 0, this.waterCount);
-      gl.depthMask(true);
-      gl.disable(gl.BLEND);
+    for (const chunk of this.chunks.values()) {
+      this.bindSolid(chunk.buffer);
+      gl.drawArrays(gl.TRIANGLES, 0, chunk.vertices);
     }
 
-    // The pets: one scaled cube each.
-    if (pets.length > 0) {
-      gl.useProgram(this.petProgram);
-      gl.uniformMatrix4fv(this.petLoc.uniforms.uProj, false, this.proj);
-      gl.uniformMatrix4fv(this.petLoc.uniforms.uView, false, this.viewMatrix);
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.cubeBuffer);
-      this.attribute(this.handles.pet.aPos, 3, this.cubeStrideBytes, 0);
-      this.attribute(this.handles.pet.aShade, 1, this.cubeStrideBytes, 12);
-      for (const pet of pets) {
-        model(this.modelMatrix, pet.x, pet.y, pet.z, pet.sx, pet.sy, pet.sx);
-        gl.uniformMatrix4fv(this.petLoc.uniforms.uModel, false, this.modelMatrix);
-        gl.uniform3f(this.petLoc.uniforms.uColor, pet.color[0], pet.color[1], pet.color[2]);
-        gl.drawArrays(gl.TRIANGLES, 0, this.cubeCount);
-      }
+    // moving things: pets, hearts, the hearth, dust
+    const batches = Array.isArray(scene.dynamic) ? scene.dynamic : [scene.dynamic];
+    for (const batch of batches) {
+      if (!batch || batch.length === 0) continue;
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.dynamicBuffer);
+      gl.bufferData(gl.ARRAY_BUFFER, batch, gl.DYNAMIC_DRAW);
+      this.bindSolid(this.dynamicBuffer);
+      gl.drawArrays(gl.TRIANGLES, 0, batch.length / 7);
+    }
+
+    // the block outline
+    if (scene.lines && scene.lines.length > 0) {
+      gl.disable(gl.CULL_FACE);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.lineBuffer);
+      gl.bufferData(gl.ARRAY_BUFFER, scene.lines, gl.DYNAMIC_DRAW);
+      this.bindSolid(this.lineBuffer);
+      gl.drawArrays(gl.LINES, 0, scene.lines.length / 7);
+      gl.enable(gl.CULL_FACE);
     }
   }
+}
+
+export function skyForTime(t) {
+  const angle = (t - 0.25) * Math.PI * 2;
+  const sunDir = [Math.cos(angle) * 0.6, Math.sin(angle), Math.cos(angle) * 0.8];
+  const len = Math.hypot(...sunDir) || 1;
+  const dir = sunDir.map((v) => v / len);
+  const daylight = Math.max(0, Math.min(1, (dir[1] + 0.18) / 0.55));
+  const dusk = Math.max(0, 1 - Math.abs(dir[1]) / 0.35);
+  const night = Math.max(0, Math.min(1, (0.1 - dir[1]) / 0.35));
+
+  const mix3 = (a, b, f) => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
+  let zenith = mix3(SKY.nightTop, SKY.dayTop, daylight);
+  let horizon = mix3(SKY.nightBottom, SKY.dayBottom, daylight);
+  zenith = mix3(zenith, SKY.duskTop, dusk * 0.75);
+  horizon = mix3(horizon, SKY.duskBottom, dusk * 0.8);
+
+  const sunColor = mix3([1.0, 0.5, 0.35], [1.0, 0.9, 0.62], daylight);
+  return {
+    zenith,
+    horizon,
+    sunDir: dir,
+    sunColor,
+    night,
+    daylight,
+    dusk,
+  };
 }

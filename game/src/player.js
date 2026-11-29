@@ -1,45 +1,72 @@
-// The player: a box that walks, jumps and swims inside the voxel island. Mouse look lives in
-// input.js; this file owns position, gravity and the collision sweep that keeps you out of blocks.
+// The keeper: first-person movement, block collision, falling and the camera
+// basis every other module reads.
 
 import { PLAYER } from './config.js';
 
 export class Player {
   constructor(world) {
-    const spawn = world.spawnPoint();
     this.world = world;
-    this.x = spawn.x;
-    this.y = spawn.y + 0.01;
-    this.z = spawn.z;
-    this.vy = 0;
+    this.pos = [0, 0, 0];
+    this.vel = [0, 0, 0];
     this.yaw = 0;
-    this.pitch = -0.12;
-    this.grounded = true;
-    this.inWater = false;
+    this.pitch = 0;
+    this.onGround = false;
+    this.fellOut = false;
+    this.walkTime = 0;
+    this.spawnAt(world);
   }
 
-  /** The eye position the camera sits at. */
-  eyePosition() {
-    return [this.x, this.y + PLAYER.eye, this.z];
+  spawnAt(world) {
+    this.world = world;
+    this.pos = [world.spawn.x, world.spawn.y, world.spawn.z];
+    this.vel = [0, 0, 0];
+    const dx = world.hearth.x - this.pos[0];
+    const dz = world.hearth.z - this.pos[2];
+    this.yaw = Math.atan2(-dx, -dz);
+    this.pitch = -0.08;
+    this.fellOut = false;
   }
 
-  /** The unit vector the camera looks along. */
+  reset(world) {
+    this.spawnAt(world);
+  }
+
+  eye() {
+    return [this.pos[0], this.pos[1] + PLAYER.eye, this.pos[2]];
+  }
+
   forward() {
     const cp = Math.cos(this.pitch);
     return [-Math.sin(this.yaw) * cp, Math.sin(this.pitch), -Math.cos(this.yaw) * cp];
   }
 
-  /** Whether the box at (x, y, z) overlaps any solid block. */
-  touches(x, y, z) {
-    const r = PLAYER.radius;
-    const x0 = Math.floor(x - r);
-    const x1 = Math.floor(x + r);
-    const y0 = Math.floor(y + 0.0001);
-    const y1 = Math.floor(y + PLAYER.height - 0.0001);
-    const z0 = Math.floor(z - r);
-    const z1 = Math.floor(z + r);
-    for (let by = y0; by <= y1; by++) {
-      for (let bz = z0; bz <= z1; bz++) {
-        for (let bx = x0; bx <= x1; bx++) {
+  flatForward() {
+    return [-Math.sin(this.yaw), 0, -Math.cos(this.yaw)];
+  }
+
+  right() {
+    return [Math.cos(this.yaw), 0, -Math.sin(this.yaw)];
+  }
+
+  look(dx, dy) {
+    this.yaw -= dx * 0.0024;
+    this.pitch -= dy * 0.0022;
+    const limit = Math.PI / 2 - 0.02;
+    this.pitch = Math.max(-limit, Math.min(limit, this.pitch));
+  }
+
+  // Does the player's box overlap a solid block at this foot position?
+  collides(x, y, z) {
+    const half = PLAYER.width / 2;
+    const x0 = Math.floor(x - half + 0.001);
+    const x1 = Math.floor(x + half - 0.001);
+    const y0 = Math.floor(y + 0.001);
+    const y1 = Math.floor(y + PLAYER.height - 0.001);
+    const z0 = Math.floor(z - half + 0.001);
+    const z1 = Math.floor(z + half - 0.001);
+    for (let bx = x0; bx <= x1; bx++) {
+      for (let by = y0; by <= y1; by++) {
+        for (let bz = z0; bz <= z1; bz++) {
           if (this.world.isSolid(bx, by, bz)) return true;
         }
       }
@@ -47,109 +74,92 @@ export class Player {
     return false;
   }
 
-  /** Water is not a block: it is the depth band between the seabed and the sea surface. */
-  checkWater() {
-    const floor = this.world.surfaceAt(this.x, this.z);
-    this.inWater = this.y + 0.6 < this.world.water && floor < this.world.water;
-  }
-
-  /** One physics step. `input` supplies the held keys; dt is in seconds. */
-  update(dt, input) {
-    this.checkWater();
-
-    // Where the player wants to go, in camera-relative terms.
-    let forward = 0;
-    let strafe = 0;
-    if (input.isDown('KeyW') || input.isDown('ArrowUp')) forward += 1;
-    if (input.isDown('KeyS') || input.isDown('ArrowDown')) forward -= 1;
-    if (input.isDown('KeyD') || input.isDown('ArrowRight')) strafe += 1;
-    if (input.isDown('KeyA') || input.isDown('ArrowLeft')) strafe -= 1;
-    const length = Math.hypot(forward, strafe);
-    if (length > 0) {
-      forward /= length;
-      strafe /= length;
+  update(dt, input, control = null) {
+    const world = this.world;
+    const forwardInput = (input.down('KeyW') ? 1 : 0) - (input.down('KeyS') ? 1 : 0);
+    const sideInput = (input.down('KeyD') ? 1 : 0) - (input.down('KeyA') ? 1 : 0);
+    const sprint = input.down('ShiftLeft') || input.down('ShiftRight');
+    const speed = sprint ? PLAYER.sprint : PLAYER.walk;
+    const f = this.flatForward();
+    const r = this.right();
+    let wishX = f[0] * forwardInput + r[0] * sideInput;
+    let wishZ = f[2] * forwardInput + r[2] * sideInput;
+    const wishLen = Math.hypot(wishX, wishZ);
+    if (wishLen > 1) {
+      wishX /= wishLen;
+      wishZ /= wishLen;
     }
+    const moving = wishLen > 0.01;
 
-    const speed = (input.isDown('ShiftLeft') || input.isDown('ShiftRight') ? PLAYER.sprint : PLAYER.speed) * (this.inWater ? 0.6 : 1);
-    const sin = Math.sin(this.yaw);
-    const cos = Math.cos(this.yaw);
-    const vx = (-sin * forward + cos * strafe) * speed;
-    const vz = (-cos * forward - sin * strafe) * speed;
+    const accel = this.onGround ? 14 : 6;
+    this.vel[0] += (wishX * speed - this.vel[0]) * Math.min(1, accel * dt);
+    this.vel[2] += (wishZ * speed - this.vel[2]) * Math.min(1, accel * dt);
 
-    this.moveHorizontally(vx * dt, vz * dt);
+    const jumpHeld = control?.jump ?? (input.down('Space') || input.down('KeyZ'));
+    if (jumpHeld && this.onGround) {
+      this.vel[1] = PLAYER.jump;
+      this.onGround = false;
+    }
+    this.vel[1] -= PLAYER.gravity * dt;
+    if (this.vel[1] < -32) this.vel[1] = -32;
 
-    // Gravity, with a gentle float while swimming.
-    if (this.inWater) {
-      this.vy += (PLAYER.gravity * 0.16) * dt;
-      this.vy = Math.max(this.vy, -2.2);
+    this.moveAxis(1, this.vel[1] * dt);
+    if (this.onGround && !jumpHeld) this.vel[1] = Math.min(this.vel[1], 0);
+
+    this.onGround = false;
+    this.moveAxis(0, this.vel[0] * dt);
+    this.moveAxis(2, this.vel[2] * dt);
+
+    if (!this.collides(this.pos[0], this.pos[1] - 0.06, this.pos[2])) {
+      this.onGround = false;
     } else {
-      this.vy -= PLAYER.gravity * dt;
+      this.onGround = true;
     }
 
-    if (input.wantsJump) {
-      input.wantsJump = false;
-      if (this.inWater) this.vy = 3.6;
-      else if (this.grounded) {
-        this.vy = PLAYER.jump;
-        this.grounded = false;
-      }
+    if (moving && this.onGround) {
+      this.walkTime += dt * (sprint ? 11 : 7.5);
+    } else {
+      this.walkTime += dt * 1.2;
     }
 
-    this.moveVertically(this.vy * dt);
-
-    // Grounded is a fact about the ground, not a leftover flag: a block is under the feet or it is not.
-    this.grounded = this.vy <= 0 && this.touches(this.x, this.y - 0.08, this.z);
-
-    // Never fall out of the world.
-    if (this.y < -8) this.respawn();
+    if (this.pos[1] < -14) this.fellOut = true;
   }
 
-  /** Moves sideways, stepping up one block when a low ledge blocks the way. */
-  moveHorizontally(dx, dz) {
-    if (dx !== 0) {
-      if (!this.touches(this.x + dx, this.y, this.z)) {
-        this.x += dx;
-      } else if (this.grounded && !this.touches(this.x + dx, this.y + 1.02, this.z)) {
-        this.x += dx;
-        this.y += 1.02;
+  moveAxis(axis, amount) {
+    if (amount === 0) return;
+    if (axis === 1) {
+      const next = this.pos[1] + amount;
+      if (!this.collides(this.pos[0], next, this.pos[2])) {
+        this.pos[1] = next;
+      } else {
+        if (amount < 0) {
+          // Land on top of the block cell we tried to enter, never inside it.
+          this.pos[1] = Math.ceil(next + 0.0001);
+          this.onGround = true;
+        }
+        this.vel[1] = 0;
       }
-    }
-    if (dz !== 0) {
-      if (!this.touches(this.x, this.y, this.z + dz)) {
-        this.z += dz;
-      } else if (this.grounded && !this.touches(this.x, this.y + 1.02, this.z + dz)) {
-        this.z += dz;
-        this.y += 1.02;
-      }
-    }
-  }
-
-  /** Gravity and landing: falls until the box meets a block, then rests on top of it. */
-  moveVertically(dy) {
-    if (dy === 0) return;
-    const nextY = this.y + dy;
-    if (!this.touches(this.x, nextY, this.z)) {
-      this.y = nextY;
-      this.grounded = false;
       return;
     }
-    if (dy < 0) {
-      // Snap to the top of the block that stopped the fall, when that spot is free.
-      const landing = Math.floor(nextY) + 1;
-      if (landing > this.y - 1.2 && !this.touches(this.x, landing, this.z)) this.y = landing;
-      this.vy = 0;
-      this.grounded = true;
-    } else {
-      this.vy = 0;
-    }
-  }
 
-  /** Puts the player back on the highest nearby ground, for a fall out of the world. */
-  respawn() {
-    const spawn = this.world.spawnPoint();
-    this.x = spawn.x;
-    this.y = spawn.y + 0.02;
-    this.z = spawn.z;
-    this.vy = 0;
+    const next = axis === 0 ? [this.pos[0] + amount, this.pos[1], this.pos[2]] : [this.pos[0], this.pos[1], this.pos[2] + amount];
+    if (!this.collides(next[0], next[1], next[2])) {
+      this.pos[0] = next[0];
+      this.pos[2] = next[2];
+      return;
+    }
+
+    // a friendly little step up onto one block
+    if (this.onGround) {
+      const stepped = [next[0], this.pos[1] + 1.02, next[2]];
+      if (!this.collides(stepped[0], stepped[1], stepped[2]) && !this.collides(this.pos[0], this.pos[1] + 1.02, this.pos[2])) {
+        this.pos[0] = stepped[0];
+        this.pos[1] = stepped[1];
+        this.pos[2] = stepped[2];
+        return;
+      }
+    }
+    if (axis === 0) this.vel[0] = 0;
+    else this.vel[2] = 0;
   }
 }

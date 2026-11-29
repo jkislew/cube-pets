@@ -1,5 +1,9 @@
-[
-  { "name": "1-start.jpg", "query": "?shot=start&seed=7" },
-  { "name": "2-play.jpg", "query": "?shot=play&seed=7" },
-  { "name": "3-end.jpg", "query": "?shot=end&seed=7" }
-]
+{
+  "game": "Cube Pets",
+  "note": "Staged with the game's own ?shot= scenes at seed 7, then captured from desktop Chrome.",
+  "shots": [
+    { "name": "1-title.jpg", "query": "?shot=start&seed=7", "shows": "title card over the floating island at dusk" },
+    { "name": "2-parade.jpg", "query": "?shot=play&seed=7", "shows": "the pet parade, HUD and a bloom-and-cloud gate" },
+    { "name": "3-hearth.jpg", "query": "?shot=end&seed=7", "shows": "the singing Hearth at night with the win screen" }
+  ]
+}

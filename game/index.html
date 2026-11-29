@@ -1,28 +1,100 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Cube Pets</title>
-    <link rel="icon" href="data:," />
-    <link rel="stylesheet" href="style.css" />
-  </head>
-  <body>
-    <canvas id="view"></canvas>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cube Pets — a tiny voxel refuge</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<main id="stage">
+  <canvas id="world" aria-label="Cube Pets: a floating voxel island you can mine, build on and fill with pets"></canvas>
+  <div id="vignette"></div>
 
-    <div id="hud">
-      <div id="counter">Pets following: <span id="pets-count">0</span></div>
-      <div id="crosshair"></div>
-      <p id="controls">WASD walk &middot; Mouse look &middot; Space jump &middot; Left click mine a block</p>
+  <div id="hud" class="hidden">
+    <section class="panel hearth-panel">
+      <div class="panel-title">Hearth song</div>
+      <div class="progress"><i id="hearth-fill"></i></div>
+      <div class="panel-foot" id="hearth-count">0 / 24 offered</div>
+    </section>
+
+    <section class="panel clock-panel">
+      <div id="clock-icon" class="clock-icon">☀</div>
+      <div class="clock-copy">
+        <div id="clock-phase">Morning</div>
+        <div class="panel-foot" id="clock-day">Day 1</div>
+      </div>
+    </section>
+
+    <div id="toast" class="toast"></div>
+    <div id="crosshair"></div>
+
+    <section class="panel warmth-panel">
+      <div class="warmth-head"><span>Warmth</span><b id="warmth-num">100</b></div>
+      <div class="warmth-bar"><i id="warmth-fill"></i></div>
+      <div class="panel-foot" id="warmth-note">The Gloom is sleeping</div>
+    </section>
+
+    <div id="roster" aria-label="Pet species you can place"></div>
+
+    <section id="parade-panel" class="panel parade-panel">
+      <span class="parade-dot"></span><b id="parade-count">0</b> in your parade
+    </section>
+
+    <div id="hint" class="hint">WASD walk · LMB mine · RMB place · F pet · E offer</div>
+  </div>
+
+  <div id="title" class="screen title-screen">
+    <div class="title-card">
+      <p class="eyebrow">a tiny voxel refuge</p>
+      <div class="mascots" aria-hidden="true">
+        <span class="mini mint"></span>
+        <span class="mini coral"></span>
+        <span class="mini gold"></span>
+        <span class="mini sky"></span>
+        <span class="mini rose"></span>
+      </div>
+      <h1 class="logo">CUBE <em>PETS</em></h1>
+      <p class="lede">
+        Break a block and it hops up as a pet. Your parade follows you,
+        keeps you warm after dark &mdash; and can be placed back down as blocks.
+      </p>
+      <div class="title-actions">
+        <button id="start" class="big-button">Wake the island <span>→</span></button>
+        <p class="goal-note">Offer <b>24</b> pets to the Hearth. When night comes, don't let the Gloom take your warmth.</p>
+      </div>
+      <dl class="controls">
+        <div><dt>WASD</dt><dd>walk</dd></div>
+        <div><dt>Mouse</dt><dd>look</dd></div>
+        <div><dt>LMB</dt><dd>mine / pet</dd></div>
+        <div><dt>RMB</dt><dd>place a pet</dd></div>
+        <div><dt>1–8 / wheel</dt><dd>pick species</dd></div>
+        <div><dt>F</dt><dd>pet a friend</dd></div>
+        <div><dt>E</dt><dd>offer at Hearth</dd></div>
+        <div><dt>M</dt><dd>mute</dd></div>
+      </dl>
     </div>
+  </div>
 
-    <div id="start-card" class="hidden">
-      <h1>Cube Pets</h1>
-      <p class="lede">Every block you mine pops out as a little cube pet and hops along behind you.</p>
-      <p class="cta">Click to play</p>
+  <div id="pause" class="screen hidden">
+    <div class="pause-card">
+      <p class="eyebrow">a breath</p>
+      <h2>Paused</h2>
+      <p>The Gloom politely waits at the edge of the light.</p>
+      <button id="resume" class="big-button">Keep walking</button>
     </div>
+  </div>
 
-    <noscript>Cube Pets needs JavaScript turned on.</noscript>
-    <script type="module" src="src/main.js"></script>
-  </body>
+  <div id="ending" class="screen hidden">
+    <div class="ending-card">
+      <p class="eyebrow">the island remembers</p>
+      <h2 id="ending-title">The Hearth sings</h2>
+      <p id="ending-text"></p>
+      <div id="ending-stats" class="ending-stats"></div>
+      <button id="restart" class="big-button">Start a new island <span>→</span></button>
+    </div>
+  </div>
+</main>
+<script type="module" src="./src/main.js"></script>
+</body>
 </html>

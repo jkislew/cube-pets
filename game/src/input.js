@@ -1,68 +1,104 @@
-// Input: held keys for movement, pointer lock for mouse look, and a left click that mines. Keys are
-// read as a set so diagonal movement is one direction, not two.
-
-import { PLAYER } from './config.js';
+// Keyboard, mouse and pointer lock. The game reads held keys, one-shot key
+// presses and the mouse frame; this module only collects them.
 
 export class Input {
-  /**
-   * @param {HTMLCanvasElement} canvas the element that takes pointer lock
-   * @param {import('./player.js').Player} player whose yaw and pitch the mouse turns
-   * @param {(event: MouseEvent) => void} onMine called on a left click while locked
-   * @param {(locked: boolean) => void} onLockChange told whenever pointer lock starts or ends
-   */
-  constructor(canvas, player, onMine, onLockChange = () => {}) {
+  constructor(canvas) {
     this.canvas = canvas;
-    this.player = player;
-    this.onMine = onMine;
-    this.onLockChange = onLockChange;
     this.keys = new Set();
+    this.pressed = new Set();
+    this.lookX = 0;
+    this.lookY = 0;
+    this.mine = 0;
+    this.place = 0;
+    this.wheel = 0;
+    this.mineHeld = false;
     this.locked = false;
-    /** Jump is edge-triggered: set on keydown, cleared once the player has used it. */
-    this.wantsJump = false;
+    this.enabled = true;
+    this.onFirstGesture = null;
 
-    window.addEventListener('keydown', (event) => this.keyDown(event));
-    window.addEventListener('keyup', (event) => this.keys.delete(event.code));
-    window.addEventListener('blur', () => this.keys.clear());
-
-    canvas.addEventListener('click', () => {
-      if (!this.locked) canvas.requestPointerLock?.();
+    window.addEventListener('keydown', (event) => {
+      if (event.code === 'Tab') event.preventDefault();
+      if (!this.keys.has(event.code)) this.pressed.add(event.code);
+      this.keys.add(event.code);
     });
+    window.addEventListener('keyup', (event) => {
+      this.keys.delete(event.code);
+    });
+    window.addEventListener('blur', () => {
+      this.keys.clear();
+      this.mineHeld = false;
+    });
+
     document.addEventListener('pointerlockchange', () => {
-      this.locked = document.pointerLockElement === canvas;
-      if (!this.locked) this.keys.clear();
-      this.onLockChange(this.locked);
+      this.locked = document.pointerLockElement === this.canvas;
+      if (!this.locked) this.mineHeld = false;
     });
-    document.addEventListener('mousemove', (event) => {
-      if (!this.locked) return;
-      this.player.yaw -= event.movementX * PLAYER.lookSpeed;
-      this.player.pitch -= event.movementY * PLAYER.lookSpeed;
-      this.player.pitch = Math.max(-PLAYER.maxPitch, Math.min(PLAYER.maxPitch, this.player.pitch));
-    });
+
     canvas.addEventListener('mousedown', (event) => {
-      if (event.button === 0 && this.locked) {
-        event.preventDefault();
-        this.onMine(event);
+      if (!this.enabled) return;
+      if (this.onFirstGesture) this.onFirstGesture();
+      if (!this.locked) return;
+      if (event.button === 0) {
+        this.mine++;
+        this.mineHeld = true;
+      } else if (event.button === 2) {
+        this.place++;
       }
     });
+    window.addEventListener('mouseup', (event) => {
+      if (event.button === 0) this.mineHeld = false;
+    });
     canvas.addEventListener('contextmenu', (event) => event.preventDefault());
-  }
-
-  keyDown(event) {
-    this.keys.add(event.code);
-    if (event.code === 'Space') {
-      this.wantsJump = true;
+    canvas.addEventListener('wheel', (event) => {
       event.preventDefault();
-    }
-    if (event.code.startsWith('Arrow')) event.preventDefault();
+      this.wheel += Math.sign(event.deltaY);
+    }, { passive: false });
+    document.addEventListener('mousemove', (event) => {
+      if (!this.locked) return;
+      this.lookX += event.movementX;
+      this.lookY += event.movementY;
+    });
   }
 
-  isDown(code) {
+  lock() {
+    if (!this.locked) {
+      const request = this.canvas.requestPointerLock?.();
+      if (request && typeof request.catch === 'function') request.catch(() => {});
+    }
+  }
+
+  unlock() {
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
+
+  down(code) {
     return this.keys.has(code);
   }
 
-  /** Drops every held key, for when the game loses focus or a staged scene takes over. */
-  releaseAll() {
-    this.keys.clear();
-    this.wantsJump = false;
+  once(code) {
+    if (this.pressed.has(code)) {
+      this.pressed.delete(code);
+      return true;
+    }
+    return false;
+  }
+
+  takeLook() {
+    const out = [this.lookX, this.lookY];
+    this.lookX = 0;
+    this.lookY = 0;
+    return out;
+  }
+
+  takeFrame() {
+    const frame = { mine: this.mine, place: this.place, wheel: this.wheel };
+    this.mine = 0;
+    this.place = 0;
+    this.wheel = 0;
+    return frame;
+  }
+
+  endFrame() {
+    this.pressed.clear();
   }
 }

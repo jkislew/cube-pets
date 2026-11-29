@@ -1,97 +1,143 @@
-// Mesh building: walks the voxel grid once and emits only the faces that can be seen, so a whole
-// island is a single triangle soup the renderer uploads in one buffer. Also builds the water surface
-// and the unit cube every pet is drawn with.
+// Turns the block grid into flat vertex colours, one buffer per 16x16 chunk.
+// Faces facing a solid neighbour are dropped, and each corner is darkened by
+// the blocks around it (cheap ambient occlusion) so hillsides read clearly.
 
-import { BLOCK, BLOCK_COLORS } from './config.js';
-import { hash2 } from './random.js';
+import { WORLD, BY_ID } from './config.js';
 
-/** Terrain vertices are position (3), colour (3) and a baked shade (1). */
-export const TERRAIN_STRIDE = 7;
-/** Pet vertices are position (3) and a baked shade (1). */
-export const CUBE_STRIDE = 4;
-
-/**
- * The six faces of a unit cube: the neighbour offset each faces, the four corners in 0/1 offsets, and
- * the light that face catches. Cheerful and readable: tops bright, sides varied, bottoms dark.
- */
-export const FACES = [
-  { normal: [0, 1, 0], shade: 1.0, corners: [[0, 1, 0], [0, 1, 1], [1, 1, 1], [1, 1, 0]] },
-  { normal: [0, -1, 0], shade: 0.45, corners: [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]] },
-  { normal: [1, 0, 0], shade: 0.82, corners: [[1, 0, 0], [1, 1, 0], [1, 1, 1], [1, 0, 1]] },
-  { normal: [-1, 0, 0], shade: 0.66, corners: [[0, 0, 1], [0, 1, 1], [0, 1, 0], [0, 0, 0]] },
-  { normal: [0, 0, 1], shade: 0.9, corners: [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]] },
-  { normal: [0, 0, -1], shade: 0.74, corners: [[1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]] },
+const FACES = [
+  {
+    normal: [1, 0, 0],
+    u: [0, 0, 1],
+    v: [0, 1, 0],
+    shade: 0.78,
+    corners: [[-1, -1], [-1, 1], [1, 1], [1, -1]],
+    kind: 'side',
+  },
+  {
+    normal: [-1, 0, 0],
+    u: [0, 0, 1],
+    v: [0, 1, 0],
+    shade: 0.90,
+    corners: [[-1, -1], [1, -1], [1, 1], [-1, 1]],
+    kind: 'side',
+  },
+  {
+    normal: [0, 1, 0],
+    u: [1, 0, 0],
+    v: [0, 0, 1],
+    shade: 1.0,
+    corners: [[-1, -1], [-1, 1], [1, 1], [1, -1]],
+    kind: 'top',
+  },
+  {
+    normal: [0, -1, 0],
+    u: [1, 0, 0],
+    v: [0, 0, 1],
+    shade: 0.52,
+    corners: [[-1, -1], [1, -1], [1, 1], [-1, 1]],
+    kind: 'bottom',
+  },
+  {
+    normal: [0, 0, 1],
+    u: [1, 0, 0],
+    v: [0, 1, 0],
+    shade: 0.84,
+    corners: [[-1, -1], [1, -1], [1, 1], [-1, 1]],
+    kind: 'side',
+  },
+  {
+    normal: [0, 0, -1],
+    u: [1, 0, 0],
+    v: [0, 1, 0],
+    shade: 0.72,
+    corners: [[-1, -1], [-1, 1], [1, 1], [1, -1]],
+    kind: 'side',
+  },
 ];
 
-/**
- * Every visible face of the island as one interleaved array. A face is emitted when its neighbour is
- * air, and the bottom of the world is skipped because nothing can see it.
- */
-export function buildTerrain(world) {
+function grain(x, y, z) {
+  let n = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(z, 2147483647);
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+
+const mix3 = (a, b, t) => [
+  a[0] + (b[0] - a[0]) * t,
+  a[1] + (b[1] - a[1]) * t,
+  a[2] + (b[2] - a[2]) * t,
+];
+
+// One chunk's vertices as [x,y,z,r,g,b,glow] for every triangle corner.
+export function meshChunk(world, chunkX, chunkZ) {
   const out = [];
-  const size = world.size;
-  const depth = world.depth;
+  const x0 = chunkX * WORLD.chunk;
+  const z0 = chunkZ * WORLD.chunk;
+  const x1 = Math.min(world.sx, x0 + WORLD.chunk);
+  const z1 = Math.min(world.sz, z0 + WORLD.chunk);
 
-  const emit = (x, y, z, face, r, g, b) => {
-    const [a, c, d, e] = face.corners;
-    const shade = face.shade;
-    // Winding is irrelevant (culling is off), so two triangles per quad, six vertices.
-    for (const corner of [a, c, d, a, d, e]) {
-      out.push(x + corner[0], y + corner[1], z + corner[2], r, g, b, shade);
-    }
-  };
+  for (let x = x0; x < x1; x++) {
+    for (let z = z0; z < z1; z++) {
+      for (let y = 0; y < world.sy; y++) {
+        const id = world.get(x, y, z);
+        if (id === 0) continue;
+        const block = BY_ID[id];
+        if (!block) continue;
+        const tint = 0.93 + grain(x, y, z) * 0.14;
+        const coarse = 0.97 + grain(x >> 1, y >> 1, z >> 1) * 0.06;
 
-  for (let y = 0; y < depth; y++) {
-    for (let z = 0; z < size; z++) {
-      for (let x = 0; x < size; x++) {
-        const block = world.get(x, y, z);
-        if (block === BLOCK.AIR) continue;
-        const base = BLOCK_COLORS[block] ?? [1, 0, 1];
-        // A per-voxel brightness wobble, so a big grass field reads as blocks rather than a slab.
-        const jitter = 0.92 + hash2(x * 3 + y * 7, z * 5 + y * 11, world.seed) * 0.14;
-        const r = base[0] * jitter;
-        const g = base[1] * jitter;
-        const b = base[2] * jitter;
         for (const face of FACES) {
-          if (y === 0 && face.normal[1] === -1) continue;
           const nx = x + face.normal[0];
           const ny = y + face.normal[1];
           const nz = z + face.normal[2];
-          const neighbour = ny < 0 ? BLOCK.STONE : world.get(nx, ny, nz);
-          if (neighbour !== BLOCK.AIR) continue;
-          emit(x, y, z, face, r, g, b);
+          if (world.isSolid(nx, ny, nz)) continue;
+
+          let base;
+          if (face.kind === 'top') base = block.topRgb;
+          else if (face.kind === 'bottom') base = block.bottomRgb;
+          else base = block.sideRgb;
+
+          const quad = [];
+          for (let corner = 0; corner < 4; corner++) {
+            const [su, sv] = face.corners[corner];
+            const ux = face.u[0] * su;
+            const uy = face.u[1] * su;
+            const uz = face.u[2] * su;
+            const vx = face.v[0] * sv;
+            const vy = face.v[1] * sv;
+            const vz = face.v[2] * sv;
+
+            const s1 = world.isSolid(nx + ux, ny + uy, nz + uz) ? 1 : 0;
+            const s2 = world.isSolid(nx + vx, ny + vy, nz + vz) ? 1 : 0;
+            const cc = world.isSolid(nx + ux + vx, ny + uy + vy, nz + uz + vz) ? 1 : 0;
+            const open = s1 && s2 ? 0 : 3 - (s1 + s2 + cc);
+            const ao = 0.66 + 0.115 * open;
+
+            const vFrac = (sv + 1) / 2;
+            let col = base;
+            if (block.id === 1 && face.kind === 'side') {
+              col = mix3(block.sideRgb, block.topRgb, Math.pow(vFrac, 2.2));
+            }
+            const boost = block.glow > 0 ? 1 + block.glow * 0.28 : 1;
+            const light = face.shade * ao * tint * coarse * boost;
+
+            const px = x + 0.5 + face.normal[0] * 0.5 + (ux + vx) * 0.5;
+            const py = y + 0.5 + face.normal[1] * 0.5 + (uy + vy) * 0.5;
+            const pz = z + 0.5 + face.normal[2] * 0.5 + (uz + vz) * 0.5;
+            quad.push([
+              px, py, pz,
+              Math.min(1, col[0] * light),
+              Math.min(1, col[1] * light),
+              Math.min(1, col[2] * light),
+              block.glow,
+            ]);
+          }
+          for (const index of [0, 1, 2, 0, 2, 3]) {
+            const v = quad[index];
+            out.push(v[0], v[1], v[2], v[3], v[4], v[5], v[6]);
+          }
         }
       }
     }
   }
-  return { vertices: new Float32Array(out), count: out.length / TERRAIN_STRIDE };
-}
-
-/** The sea: one quad per column whose ground sits below the water line, all at the same height. */
-export function buildWater(world) {
-  const out = [];
-  const size = world.size;
-  const level = world.water + 0.02;
-  for (let z = 0; z < size; z++) {
-    for (let x = 0; x < size; x++) {
-      if (world.surfaceAt(x + 0.5, z + 0.5) >= world.water) continue;
-      const ripple = 0.94 + hash2(x, z, world.seed ^ 0x51ed) * 0.12;
-      for (const corner of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) {
-        out.push(x + corner[0], level, z + corner[1], ripple);
-      }
-    }
-  }
-  return { vertices: new Float32Array(out), count: out.length / 4 };
-}
-
-/** The unit cube, base on y = 0, used for every pet: position (3) and shade (1) per vertex. */
-export function cubeGeometry() {
-  const out = [];
-  for (const face of FACES) {
-    const [a, c, d, e] = face.corners;
-    for (const corner of [a, c, d, a, d, e]) {
-      out.push(corner[0] - 0.5, corner[1], corner[2] - 0.5, face.shade);
-    }
-  }
-  return { vertices: new Float32Array(out), count: out.length / CUBE_STRIDE };
+  return new Float32Array(out);
 }
