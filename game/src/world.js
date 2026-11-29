@@ -118,6 +118,7 @@ export class World {
     this.hangClouds(rng);
     this.buildHearth();
     this.floatIslets(rng);
+    this.addDistantIslets(rng);
     this.carveSpawn();
   }
 
@@ -268,6 +269,40 @@ export class World {
             this.set(cx + dx, y - k, cz + dz, id);
           }
           if (rng() < 0.12) this.set(cx + dx, y + 1, cz + dz, 7);
+        }
+      }
+    }
+  }
+
+  // Three larger islets further out than the little drifting ones: a slate
+  // keel, a loam band and a sward cap, each a different size and height so the
+  // far skyline stays varied. Scenery only — nothing here is reachable.
+  addDistantIslets(rng) {
+    const specs = [
+      { angle: 0.62, radius: 44, w: 4, d: 3, top: 21 },
+      { angle: 2.62, radius: 45, w: 3, d: 4, top: 33 },
+      { angle: 4.70, radius: 43, w: 4, d: 3, top: 27 },
+    ];
+    for (const spec of specs) {
+      const cx = Math.round(this.center.x + Math.cos(spec.angle) * spec.radius);
+      const cz = Math.round(this.center.z + Math.sin(spec.angle) * spec.radius);
+      if (cx - spec.w < 1 || cz - spec.d < 1) continue;
+      if (cx + spec.w > this.sx - 2 || cz + spec.d > this.sz - 2) continue;
+      const top = spec.top + Math.floor(rng() * 4);
+      const depth = 2 + Math.floor(rng() * 2);
+      for (let dx = -spec.w; dx <= spec.w; dx++) {
+        for (let dz = -spec.d; dz <= spec.d; dz++) {
+          const oval = (dx * dx) / (spec.w * spec.w + 0.001) + (dz * dz) / (spec.d * spec.d + 0.001);
+          if (oval > 1.02) continue;
+          const x = cx + dx;
+          const z = cz + dz;
+          this.set(x, top, z, 1);
+          if (depth === 2) {
+            this.set(x, top - 1, z, 3);
+          } else {
+            this.set(x, top - 1, z, 2);
+            this.set(x, top - 2, z, 3);
+          }
         }
       }
     }

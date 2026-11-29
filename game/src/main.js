@@ -47,6 +47,7 @@ const game = {
   warmth: 100,
   selected: 0,
   particles: [],
+  sparkleTimer: 0,
   cooldown: 0,
   time: 0,
   hit: null,
@@ -131,6 +132,7 @@ function restartRun() {
   game.warmth = 100;
   game.selected = 0;
   game.particles = [];
+  game.sparkleTimer = 0;
   game.hit = null;
   game.blocksMined = 0;
   game.blocksPlaced = 0;
@@ -189,6 +191,43 @@ function burst(x, y, z, color, count, power, heart = false, glow = 0) {
       gravity: heart ? -0.7 : 17,
     });
   }
+}
+
+// Ambient gold for the Hearth and the parade: a slow, sparse drift of warm
+// sparks. Spawning a couple a second keeps the particle list cheap.
+function spawnAmbientSparkles(dt) {
+  game.sparkleTimer -= dt;
+  if (game.sparkleTimer > 0) return;
+  game.sparkleTimer = 0.4 + prng() * 0.35;
+  if (game.particles.length > 200) return;
+  const h = world.hearth;
+  const parade = pets.pets;
+  const pet = parade.length > 0 && prng() < 0.6 ? parade[Math.floor(prng() * parade.length)] : null;
+  let x, y, z;
+  if (pet) {
+    x = pet.x + (prng() - 0.5) * 0.9;
+    y = pet.y + 0.3 + prng() * 0.4;
+    z = pet.z + (prng() - 0.5) * 0.9;
+  } else {
+    const angle = prng() * Math.PI * 2;
+    const radius = 0.9 + prng() * 1.6;
+    x = h.x + Math.cos(angle) * radius;
+    y = h.baseY + 1.5 + prng() * 2.2;
+    z = h.z + Math.sin(angle) * radius;
+  }
+  const life = 2.2 + prng() * 1.8;
+  game.particles.push({
+    x, y, z,
+    vx: (prng() - 0.5) * 0.16,
+    vy: 0.22 + prng() * 0.2,
+    vz: (prng() - 0.5) * 0.16,
+    life,
+    max: life,
+    size: 0.022 + prng() * 0.016,
+    color: [1.0, 0.86, 0.5],
+    glow: 1,
+    gravity: 0,
+  });
 }
 
 // A little "z" over a pet that has been still for a while after dark: three
@@ -470,6 +509,7 @@ function updatePlaying(dt) {
   pets.update(dt, player);
 
   const sky = skyForTime(game.clock);
+  spawnAmbientSparkles(dt);
   spawnSleepZs(sky.night);
 
   game.nearHearth = nearHearth();
