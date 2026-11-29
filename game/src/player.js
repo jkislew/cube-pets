@@ -1,5 +1,5 @@
 // The keeper: first-person movement, block collision, falling and the camera
-// basis every other module reads.
+// basis (eye, forward, right) that the rest of the game reads.
 
 import { PLAYER } from './config.js';
 

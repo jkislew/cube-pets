@@ -1,6 +1,7 @@
-// A small hand-written WebGL 1 renderer: one flat-colour solid shader for the
-// island and everything that moves on it, and one fullscreen sky shader with a
-// sun, a moon and procedural stars. No textures, no libraries.
+// A compact hand-written WebGL 1 renderer: one flat-colour solid shader for the
+// island (and the far islets drifting beyond it) plus everything that moves on
+// it, and one fullscreen sky shader with a sun, a moon and procedural stars.
+// No textures, no libraries.
 
 import { WORLD, SKY } from './config.js';
 import * as mat4 from './mat4.js';

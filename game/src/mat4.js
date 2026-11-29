@@ -1,5 +1,5 @@
-// The handful of 4x4 matrix operations the camera and sky need. Column-major,
-// like WebGL: a point is transformed as m * p.
+// The handful of 4x4 matrix operations the camera, the sky shader and the
+// renderer need. Column-major, like WebGL: a point is transformed as m * p.
 
 export function identity() {
   return new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);

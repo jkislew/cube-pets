@@ -1,4 +1,4 @@
-// Hand in Cube Pets: copy the static game and its screenshots beside the
+// Hand in Cube Pets: copy the static game and its JPEG screenshots beside the
 // program into the output directory and write the dossier the judge reads.
 //
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts

@@ -3,8 +3,9 @@
 //   node serve.ts            → http://localhost:8080
 //   node serve.ts --port 9000
 //
-// It sends the MIME types a browser game needs, refuses paths that climb out
-// of game/ and serves index.html for a directory request. Development only.
+// It sends the MIME types a browser game needs (including the JPEG used for
+// the README), refuses paths that climb out of game/ and serves index.html for
+// a directory request. Development only.
 
 import { createReadStream, statSync } from 'node:fs';
 import { createServer } from 'node:http';

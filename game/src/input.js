@@ -1,5 +1,5 @@
-// Keyboard, mouse and pointer lock. The game reads held keys, one-shot key
-// presses and the mouse frame; this module only collects them.
+// Keyboard, mouse, wheel and pointer lock. The game reads held keys, one-shot
+// key presses and the mouse frame; this module only collects them.
 
 export class Input {
   constructor(canvas) {

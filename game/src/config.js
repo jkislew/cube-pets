@@ -11,6 +11,20 @@ export const WORLD = {
   lensGoal: 24,
 };
 
+// The rare Gleam variant. Mining a Gleam block rolls this; a golden Sparkling is
+// worth several offerings at the Hearth, warms the parade more, and refuses to
+// be placed back down as a block.
+export const GOLDEN = {
+  kind: 7, // the species it is a variant of: Gleam / Sparkling
+  name: 'Golden Sparkling',
+  chance: 1 / 12,
+  offerings: 3,
+  warmth: 2.4, // parade-warmth weight (an ordinary pet weighs 1)
+  body: [1.0, 0.76, 0.28],
+  trim: [1.0, 0.93, 0.6],
+  hex: '#ffc247',
+};
+
 function rgb(hex) {
   const n = parseInt(hex.slice(1), 16);
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];

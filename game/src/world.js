@@ -117,6 +117,7 @@ export class World {
     this.sprinkleCrystals(rng);
     this.hangClouds(rng);
     this.buildHearth();
+    this.floatIslets(rng);
     this.carveSpawn();
   }
 
@@ -238,6 +239,38 @@ export class World {
       baseY: plateau,
     };
     this.plateau = plateau;
+  }
+
+  // A few small islets adrift beyond the coast. They are scenery only: too far
+  // to reach, too high to climb, and nothing on them ever joins the game.
+  floatIslets(rng) {
+    const count = 4;
+    for (let i = 0; i < count; i++) {
+      const angle = (i / count) * Math.PI * 2 + 0.7 + rng() * 0.5;
+      const radius = 44 + rng() * 4;
+      const w = 2 + Math.floor(rng() * 3);
+      const d = 2 + Math.floor(rng() * 3);
+      const cx = Math.round(this.center.x + Math.cos(angle) * radius);
+      const cz = Math.round(this.center.z + Math.sin(angle) * radius);
+      if (cx - w - 1 < 1 || cz - d - 1 < 1) continue;
+      if (cx + w + 1 > this.sx - 2 || cz + d + 1 > this.sz - 2) continue;
+      const top = 20 + Math.floor(rng() * 9);
+      const slab = 2 + Math.floor(rng() * 2);
+      for (let dx = -w; dx <= w; dx++) {
+        for (let dz = -d; dz <= d; dz++) {
+          const oval = (dx * dx) / (w * w + 0.001) + (dz * dz) / (d * d + 0.001);
+          if (oval > 1.05) continue;
+          const lip = oval > 0.62 ? 1 : 0;
+          const y = top - lip;
+          const depth = Math.max(1, slab - lip);
+          for (let k = 0; k < depth; k++) {
+            const id = k === 0 ? (rng() < 0.55 ? 1 : 4) : k === depth - 1 ? 3 : 2;
+            this.set(cx + dx, y - k, cz + dz, id);
+          }
+          if (rng() < 0.12) this.set(cx + dx, y + 1, cz + dz, 7);
+        }
+      }
+    }
   }
 
   carveSpawn() {

@@ -1,8 +1,11 @@
 // The pets: every block you break hops away as a small cube with a face, trails
 // after you and keeps you warm at night. This module owns their movement and
 // their geometry; the game owns when they are born and offered.
+//
+// One in twelve Sparklings is GOLDEN: warm gold, a soft glow, worth three
+// offerings at the Hearth and far warmer in a parade.
 
-import { BY_ID, SPECIES, WORLD } from './config.js';
+import { BY_ID, SPECIES, GOLDEN } from './config.js';
 import { makeRng } from './random.js';
 
 const MAX_PETS = 64;
@@ -86,12 +89,19 @@ export class PetManager {
     this.pets = [];
   }
 
-  add(kind, x, y, z) {
+  // Pass { golden: true } to force the rare variant, { golden: false } to keep
+  // a Sparkling ordinary (the staged scenes do this), or nothing at all to roll
+  // the 1-in-12 chance the way mining does.
+  add(kind, x, y, z, options = {}) {
     const block = BY_ID[kind];
     if (!block || !block.pet) return null;
+    const golden = kind === GOLDEN.kind
+      ? (options.golden ?? this.rng() < GOLDEN.chance)
+      : false;
     const size = 0.86 + this.rng() * 0.24;
     const pet = {
       kind,
+      golden,
       x,
       y,
       z,
@@ -106,6 +116,8 @@ export class PetManager {
       think: 0,
       wander: [0, 0],
       heading: [0, 0],
+      idle: 0,
+      zTimer: 1.5 + this.rng() * 3,
       serial: this.serial++,
     };
     this.pets.push(pet);
@@ -125,6 +137,18 @@ export class PetManager {
 
   total() {
     return this.pets.length;
+  }
+
+  goldenCount() {
+    let count = 0;
+    for (const pet of this.pets) if (pet.golden) count++;
+    return count;
+  }
+
+  // How heavily the parade keeps you warm: a golden Sparkling is worth more
+  // than its single body.
+  paradeWarmth() {
+    return this.pets.length + this.goldenCount() * (GOLDEN.warmth - 1);
   }
 
   nearest(origin, maxDistance = 4) {
@@ -220,9 +244,11 @@ export class PetManager {
         pet.yaw = Math.atan2(dx, dz);
         pet.hopPhase += dt * (9 + speed * 0.9);
         pet.hopEnergy = Math.min(1, (dist - 0.4) * 0.8);
+        pet.idle = 0;
       } else {
         pet.hopEnergy *= Math.max(0, 1 - dt * 5);
         pet.hopPhase += dt * 1.5;
+        pet.idle += dt;
       }
 
       const ground = world.floorAt(pet.x, pet.z);
@@ -231,6 +257,7 @@ export class PetManager {
       pet.y += (targetY - pet.y) * Math.min(1, dt * 11);
 
       pet.phase += dt;
+      pet.zTimer -= dt;
       pet.blinkWait -= dt;
       if (pet.blinkWait <= 0) {
         pet.blink = 0.13;
@@ -242,6 +269,8 @@ export class PetManager {
         pet.hopEnergy = 1;
         pet.hopPhase += dt * 14;
         pet.yaw += dt * 4;
+        pet.idle = 0;
+        pet.zTimer = Math.max(pet.zTimer, 2.5);
       }
     }
   }
@@ -259,8 +288,9 @@ export class PetManager {
       let yaw = pet.yaw;
       if (pet.happy > 0) yaw += Math.sin(time * 22) * 0.35;
 
-      const color = block.petRgb;
-      const glow = block.glow * 0.85;
+      const golden = pet.golden === true;
+      const color = golden ? GOLDEN.body : block.petRgb;
+      const glow = golden ? GOLDEN.glow : block.glow * 0.85;
       const bodyY = y;
 
       // body, slightly squashed while airborne
@@ -293,6 +323,7 @@ export class PetManager {
         pushLocalBox(out, { x: pet.x, y: bodyY, z: pet.z }, yaw, 0.08 * s, 0.47 * s, 0, 0.09 * s, 0.045 * s, 0.05 * s, [1.0, 0.72, 0.82], 0.12);
       } else if (pet.kind === 7) {
         const orbit = time * 2.6 + pet.phase;
+        const spark = golden ? GOLDEN.trim : C.spark;
         pushLocalBox(
           out,
           { x: pet.x, y: bodyY, z: pet.z },
@@ -300,7 +331,7 @@ export class PetManager {
           Math.cos(orbit) * 0.55 * s,
           0.42 * s + Math.sin(orbit * 1.7) * 0.1,
           Math.sin(orbit) * 0.55 * s,
-          0.04 * s, 0.04 * s, 0.04 * s, C.spark, 1,
+          0.04 * s, 0.04 * s, 0.04 * s, spark, 1,
         );
         pushLocalBox(
           out,
@@ -309,8 +340,12 @@ export class PetManager {
           Math.cos(orbit + 2.4) * 0.5 * s,
           0.25 * s,
           Math.sin(orbit + 2.4) * 0.5 * s,
-          0.035 * s, 0.035 * s, 0.035 * s, C.spark, 1,
+          0.035 * s, 0.035 * s, 0.035 * s, spark, 1,
         );
+        if (golden) {
+          // a small crown, so gold reads even at a distance
+          pushLocalBox(out, { x: pet.x, y: bodyY, z: pet.z }, yaw, 0, 0.43 * s, 0, 0.11 * s, 0.028 * s, 0.11 * s, GOLDEN.trim, 1, 1.1);
+        }
       } else if (pet.kind === 3) {
         pushLocalBox(out, { x: pet.x, y: bodyY, z: pet.z }, yaw, 0, 0.38 * s, 0.06 * s, 0.055 * s, 0.11 * s, 0.055 * s, C.horn, 0, 1);
       } else if (pet.kind === 8) {

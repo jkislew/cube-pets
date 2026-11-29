@@ -1,7 +1,7 @@
 // All the UI: the title card, the in-game panels, the roster of pet species,
 // toasts, the ending screen and the tiny WebAudio sound kit.
 
-import { SPECIES, cssColor } from './config.js';
+import { SPECIES, GOLDEN, cssColor } from './config.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -17,6 +17,7 @@ export class Hud {
     this.warmthNote = $('warmth-note');
     this.paradeCount = $('parade-count');
     this.paradePanel = $('parade-panel');
+    this.goldNote = $('gold-note');
     this.toastEl = $('toast');
     this.crosshair = $('crosshair');
     this.vignette = $('vignette');
@@ -29,6 +30,7 @@ export class Hud {
     this.endingStats = $('ending-stats');
     this.toastTimer = 0;
     this.lastCounts = '';
+    this.goldIndex = SPECIES.findIndex((block) => block.id === GOLDEN.kind);
     this.buildRoster();
   }
 
@@ -42,10 +44,12 @@ export class Hud {
         <span class="pet-key">${index + 1}</span>
         <span class="pet-swatch" style="background:${cssColor(block.petRgb)}"></span>
         <span class="pet-name">${block.pet}</span>
-        <span class="pet-count">0</span>`;
+        <span class="pet-count">0</span>
+        <span class="pet-gold">★ 0</span>`;
       roster.appendChild(card);
       return card;
     });
+    this.goldCard = this.goldIndex >= 0 ? this.cards[this.goldIndex] : null;
   }
 
   showHud(show) {
@@ -75,8 +79,30 @@ export class Hud {
     this.ending.classList.remove('lost');
   }
 
+  // The roster is eight placeable species; the golden Sparkling shares the
+  // Gleam card and is called out there and in the parade panel.
+  paintGolden(golden) {
+    if (!this.goldCard) return;
+    const name = this.goldCard.querySelector('.pet-name');
+    const swatch = this.goldCard.querySelector('.pet-swatch');
+    const badge = this.goldCard.querySelector('.pet-gold');
+    if (golden > 0) {
+      name.textContent = 'Sparkling ★';
+      swatch.style.background = GOLDEN.hex;
+      badge.textContent = `★ ${golden} golden`;
+      badge.classList.add('show');
+      this.goldCard.classList.add('is-gold');
+    } else {
+      name.textContent = SPECIES[this.goldIndex].pet;
+      swatch.style.background = cssColor(SPECIES[this.goldIndex].petRgb);
+      badge.textContent = '★ 0';
+      badge.classList.remove('show');
+      this.goldCard.classList.remove('is-gold');
+    }
+  }
+
   update(state) {
-    const { counts, selected, offered, goal, warmth, night, phase, day, pets, nearHearth } = state;
+    const { counts, selected, offered, goal, warmth, night, phase, day, pets, nearHearth, golden = 0 } = state;
     this.hearthFill.style.width = `${Math.min(100, (offered / goal) * 100)}%`;
     this.hearthCount.textContent = `${offered} / ${goal} offered`;
     this.clockPhase.textContent = phase;
@@ -96,18 +122,21 @@ export class Hud {
           : 'No pets to keep you warm'
         : 'The Gloom is sleeping';
 
-    const lineup = counts.join(',');
-    if (lineup !== this.lastCounts) {
-      this.lastCounts = lineup;
+    const signature = `${counts.join(',')}|${golden}`;
+    if (signature !== this.lastCounts) {
+      this.lastCounts = signature;
       SPECIES.forEach((block, index) => {
         this.cards[index].querySelector('.pet-count').textContent = counts[index];
         this.cards[index].classList.toggle('empty', counts[index] === 0);
         this.cards[index].classList.toggle('selected', index === selected);
       });
+      this.paintGolden(golden);
     } else {
       this.cards.forEach((card, index) => card.classList.toggle('selected', index === selected));
     }
     this.paradeCount.textContent = pets;
+    this.goldNote.textContent = golden > 0 ? `★ ${golden} golden` : '';
+    this.goldNote.classList.toggle('hidden', golden === 0);
     this.paradePanel.classList.toggle('in-danger', night > 0.5 && totalOf(counts) < 6);
     this.vignette.style.opacity = `${Math.min(0.92, night * 0.78)}`;
     this.vignette.style.background = warmth < 34
@@ -140,7 +169,7 @@ export function phaseName(t) {
   if (t < 0.3) return 'Dawn';
   if (t < 0.47) return 'Morning';
   if (t < 0.57) return 'Afternoon';
-  if (t < 0.68) return 'Dusk';
+  if (t < 0.76) return 'Dusk';
   if (t < 0.88) return 'Night';
   return 'Late night';
 }
@@ -226,6 +255,12 @@ export class Sound {
   join() {
     this.tone(520, 0.08, 'sine', 0.025, 180);
     this.tone(760, 0.1, 'sine', 0.02, 120, 0.05);
+  }
+
+  gold() {
+    this.tone(880, 0.14, 'triangle', 0.035, 260);
+    this.tone(1320, 0.2, 'sine', 0.026, 180, 0.09);
+    this.tone(1760, 0.26, 'sine', 0.018, 120, 0.18);
   }
 
   offer(level) {

@@ -1,6 +1,7 @@
 // Turns the block grid into flat vertex colours, one buffer per 16x16 chunk.
 // Faces facing a solid neighbour are dropped, and each corner is darkened by
 // the blocks around it (cheap ambient occlusion) so hillsides read clearly.
+// The far backdrop islets pass through the same path as the main island.
 
 import { WORLD, BY_ID } from './config.js';
 

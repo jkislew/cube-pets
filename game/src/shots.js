@@ -70,7 +70,8 @@ export function placeScenery(world, name) {
 function seedCrowd(pets, world, points) {
   for (const point of points) {
     const y = ground(world, point.x, point.z);
-    pets.add(point.kind, point.x, y + 0.36, point.z);
+    // explicit false keeps every staged pet ordinary unless it asks for gold
+    pets.add(point.kind, point.x, y + 0.36, point.z, { golden: point.golden === true });
   }
 }
 
@@ -129,44 +130,59 @@ export function stage(ctx, name) {
   }
 
   if (name === 'play') {
+    // Dusk: the sun sits low and everything is lit gold. The parade is out
+    // crossing the slate plateau on the way to the Hearth, with two goldens in
+    // the line and one close enough to see its crown. The HUD stays up.
     game.state = 'playing';
-    game.clock = 0.435;
+    game.clock = 0.73;
     game.day = 2;
-    game.offered = 11;
-    game.warmth = 67;
-    game.selected = 2;
+    game.offered = 14;
+    game.warmth = 78;
+    game.selected = 6;
     hud.showTitle(false);
     hud.showHud(true);
     hud.hideEnding();
+    hud.showPause(false);
     player.pos = [cx + 2.2, 0, cz + 4.6];
     player.pos[1] = ground(world, player.pos[0], player.pos[2]);
     player.yaw = Math.atan2(2.2, 4.6);
     player.pitch = 0.13;
     game.orbit = {
-      center: [world.hearth.x, world.plateau + 3.8, world.hearth.z],
-      radius: 9.5,
-      height: world.plateau + 8.2,
-      angle: 3.9,
+      center: [world.hearth.x, world.plateau + 2.4, world.hearth.z],
+      radius: 10.6,
+      height: world.plateau + 8.0,
+      angle: 4.02,
     };
+
+    // a serpentine procession right across the stone
     const points = [];
-    for (let i = 0; i < 18; i++) {
-      const angle = (i / 18) * Math.PI * 2;
-      const radius = 2.2 + (i % 4) * 0.7;
-      const along = i % 7 === 0 ? 1.8 : 1;
+    const crowd = 13;
+    for (let i = 0; i < crowd; i++) {
+      const f = i / (crowd - 1);
+      const edge = f * 2 - 1;
       points.push({
-        x: world.hearth.x + Math.cos(angle) * radius * along,
-        z: world.hearth.z + Math.sin(angle) * radius * along,
+        x: world.hearth.x + edge * 4.8,
+        z: world.hearth.z + Math.sin(f * Math.PI * 2.3) * 1.4,
         kind: kinds[i % kinds.length],
+        golden: kinds[i % kinds.length] === 7 && (i === 4 || i === 11),
       });
     }
-    // three friends in the foreground, close enough to see their eyes
-    for (const [dx, dz, kind] of [[-5.2, -2.4, 7], [-4.1, -0.9, 1], [-3.4, -3.8, 6]]) {
-      points.push({ x: world.hearth.x + dx, z: world.hearth.z + dz, kind });
-    }
+
+    // three friends closer to the camera, so faces and the gold crown read
+    const dirX = Math.cos(game.orbit.angle);
+    const dirZ = Math.sin(game.orbit.angle);
+    const toward = [dirX * 3.0, dirZ * 3.0];
+    const side = [-dirZ * 1.5, dirX * 1.5];
+    const near = [
+      { x: world.hearth.x + toward[0] + side[0], z: world.hearth.z + toward[1] + side[1], kind: 7, golden: true },
+      { x: world.hearth.x + toward[0], z: world.hearth.z + toward[1], kind: 6 },
+      { x: world.hearth.x + toward[0] - side[0], z: world.hearth.z + toward[1] - side[1], kind: 1 },
+    ];
+    points.push(...near);
+
     seedCrowd(pets, world, points);
     faceCamera(pets, game.orbit);
     pets.frozen = true;
-    hud.toast('LMB break · RMB place a pet · E offer at the Hearth', 20);
     return;
   }
 

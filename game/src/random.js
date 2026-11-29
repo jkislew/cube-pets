@@ -1,5 +1,6 @@
 // Deterministic randomness: a small seeded number generator plus smooth value
-// noise, so one seed always grows the same island and the same cloud shapes.
+// noise, so one seed always grows the same island, the same far islets and the
+// same cloud shapes.
 
 export function makeRng(seed) {
   let state = (seed >>> 0) || 0x9e3779b9;

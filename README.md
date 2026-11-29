@@ -35,12 +35,32 @@ choose, all night long, between progress and safety.
 - **M** mutes. **Esc** pauses. The ending screen has a restart that grows a
   brand new island.
 
+## The Golden Sparkling
+
+Gleam blocks usually pop up as an ordinary mint **Sparkling**, but roughly one
+in twelve comes back **golden**: warm gold, softly glowing, wearing a little
+crown. The roster calls it out (`Sparkling ★` with a gold counter) and the
+parade panel keeps a running `★ n golden` tally next to your pet count.
+
+A golden Sparkling is precious:
+
+- it counts as **three offerings** at the Hearth, so a lucky run can finish the
+  24 with fewer trips;
+- it keeps the parade **warmer** than an ordinary body of the same size;
+- it **will not be placed as a block** — right clicking with only goldens in the
+  Sparkling slot gets a short toast and an intact pet.
+
+The goal is still 24 offerings and the day is still 214 seconds.
+
 ## What is in the world
 
 The island is generated from one seed: rolling sward hills, loam and slate
 layers, dune beaches, pink bloom trees, glowing gleam spikes and blocky clouds
 drifting overhead. The Hearth sits on a slate plateau with four lamp posts. All
-eight species can be mined, carried as pets and placed again.
+eight species can be mined, carried as pets and placed again. Beyond the coast,
+four small islets hang in the sky as quiet backdrop — they have no gameplay
+role. After dark, a pet that has been standing still for a while puffs a small
+`z` into the air; a freshly petted one trails hearts.
 
 ## Run it
 
@@ -54,7 +74,10 @@ renderer and no libraries at all.
 
 For the three screenshots, the page accepts `?shot=start`, `?shot=play` or
 `?shot=end` (plus `&seed=<number>`), stages a scene and sets
-`window.__shotReady` when it has rendered.
+`window.__shotReady` when it has rendered. `?shot=play` is the golden-hour one:
+the sun sits low, the parade is strung across the slate plateau with a couple of
+goldens in the line, and the full HUD is up. `?shot=start` and `?shot=end` are
+the title and the win screen.
 
 ## Hand in
 

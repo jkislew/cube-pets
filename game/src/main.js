@@ -2,7 +2,7 @@
 // state machine, turns clicks into mining and building, and feeds one scene a
 // frame to the renderer.
 
-import { WORLD, SPECIES, BY_ID, PLAYER, mix } from './config.js';
+import { WORLD, SPECIES, BY_ID, PLAYER, GOLDEN, mix } from './config.js';
 import { makeRng } from './random.js';
 import { World } from './world.js';
 import { Renderer, skyForTime } from './renderer.js';
@@ -191,6 +191,34 @@ function burst(x, y, z, color, count, power, heart = false, glow = 0) {
   }
 }
 
+// A little "z" over a pet that has been still for a while after dark: three
+// stacked bars that drift up and fade. It rides the same particle list.
+function spawnSleepZs(night) {
+  if (night < 0.45) return;
+  for (const pet of pets.pets) {
+    if (pet.idle < 8 || pet.zTimer > 0) continue;
+    pet.zTimer = 3.3 + prng() * 3.4;
+    const yaw = player.yaw;
+    game.particles.push({
+      shape: 'z',
+      x: pet.x,
+      y: pet.y + 0.6,
+      z: pet.z,
+      vx: 0.05,
+      vy: 0.55,
+      vz: 0.02,
+      life: 2.4,
+      max: 2.4,
+      size: 0.09 + prng() * 0.03,
+      color: [0.74, 0.83, 1.0],
+      glow: 0.5,
+      gravity: -0.18,
+      yaw,
+      right: [Math.cos(yaw), -Math.sin(yaw)],
+    });
+  }
+}
+
 function updateParticles(dt) {
   for (let i = game.particles.length - 1; i >= 0; i--) {
     const p = game.particles[i];
@@ -206,10 +234,29 @@ function updateParticles(dt) {
   }
 }
 
+function pushSleepZ(out, p, scale) {
+  const rx = p.right ? p.right[0] : 1;
+  const rz = p.right ? p.right[1] : 0;
+  const step = scale * 1.1;
+  const bar = (ox, oy, halfX, halfY) => pushBox(
+    out,
+    p.x + rx * ox, p.y + oy, p.z + rz * ox,
+    halfX, halfY, scale * 0.2,
+    p.yaw ?? 0, p.color, p.glow, 1.25,
+  );
+  bar(step, scale * 0.85, scale * 1.3, scale * 0.22);
+  bar(0, 0, scale * 1.05, scale * 0.22);
+  bar(-step, -scale * 0.85, scale * 1.3, scale * 0.22);
+}
+
 function particleGeometry() {
   const out = [];
   for (const p of game.particles) {
     const scale = p.size * Math.max(0.25, p.life / p.max);
+    if (p.shape === 'z') {
+      pushSleepZ(out, p, scale);
+      continue;
+    }
     pushBox(out, p.x, p.y, p.z, scale, scale, scale, p.life * 3, p.color, p.glow, 1.1);
   }
   return new Float32Array(out);
@@ -250,7 +297,7 @@ function petOne(pet) {
   game.warmth = Math.min(100, game.warmth + 1.5);
   burst(pet.x, pet.y + 0.5, pet.z, [1.0, 0.55, 0.66], 4, 1.2, true);
   sound.chirp();
-  hud.toast(`${BY_ID[pet.kind].pet} wiggles happily.`, 1.6);
+  hud.toast(`${pet.golden ? GOLDEN.name : BY_ID[pet.kind].pet} wiggles happily.`, 1.6);
 }
 
 function mineBlock() {
@@ -264,14 +311,20 @@ function mineBlock() {
   const block = BY_ID[hit.id];
   world.set(hit.x, hit.y, hit.z, 0);
   renderer.rebuildAround(world, hit.x, hit.z);
-  pets.add(hit.id, hit.x + 0.5, hit.y + 0.55, hit.z + 0.5);
+  const pet = pets.add(hit.id, hit.x + 0.5, hit.y + 0.55, hit.z + 0.5);
   const center = [hit.x + 0.5, hit.y + 0.5, hit.z + 0.5];
   burst(center[0], center[1], center[2], block.petRgb, 8, 2.6, false, block.glow);
   sound.mine();
   sound.join();
   game.blocksMined++;
   game.hit = null;
-  if (game.blocksMined === 1) {
+  if (pet && pet.golden) {
+    // the rare one: warm gold, a halo of sparks, worth three offerings
+    burst(center[0], center[1], center[2], GOLDEN.body, 16, 2.4, false, 1);
+    burst(center[0], center[1] + 0.4, center[2], GOLDEN.trim, 6, 1.6, true);
+    sound.gold();
+    hud.toast('A Golden Sparkling! It counts as 3 offerings at the Hearth.', 5.4);
+  } else if (game.blocksMined === 1) {
     hud.toast('That block hopped up as a pet. Your parade begins.', 4.2);
   }
 }
@@ -281,6 +334,13 @@ function placeSelected() {
   const counts = pets.counts();
   if (counts[game.selected] <= 0) {
     hud.toast(`No ${species.pet}s yet — mine ${species.name} first.`, 2.4);
+    sound.thump(0.02);
+    return;
+  }
+  // A golden Sparkling is far too precious to be laid down as masonry.
+  const index = pets.pets.findIndex((pet) => pet.kind === species.id && !pet.golden);
+  if (index < 0) {
+    hud.toast(`Your ${GOLDEN.name} will not be set down as a block.`, 2.8);
     sound.thump(0.02);
     return;
   }
@@ -306,8 +366,7 @@ function placeSelected() {
 
   world.set(x, y, z, species.id);
   renderer.rebuildAround(world, x, z);
-  const index = pets.pets.findIndex((pet) => pet.kind === species.id);
-  if (index >= 0) pets.pets.splice(index, 1);
+  pets.pets.splice(index, 1);
   burst(x + 0.5, y + 0.5, z + 0.5, species.petRgb, 6, 1.9, true);
   sound.place();
   game.blocksPlaced++;
@@ -324,10 +383,11 @@ function offerPet() {
     return;
   }
   const pet = pets.pets[pets.pets.length - 1];
+  const worth = pet.golden ? GOLDEN.offerings : 1;
   pets.remove(pet);
-  game.offered++;
-  game.warmth = Math.min(100, game.warmth + 5);
-  burst(pet.x, pet.y + 0.4, pet.z, [1.0, 0.72, 0.78], 8, 1.7, true);
+  game.offered = Math.min(WORLD.goal, game.offered + worth);
+  game.warmth = Math.min(100, game.warmth + (pet.golden ? 9 : 5));
+  burst(pet.x, pet.y + 0.4, pet.z, pet.golden ? GOLDEN.body : [1.0, 0.72, 0.78], pet.golden ? 16 : 8, 1.7, true);
   for (let i = 0; i < 12; i++) {
     const angle = prng() * Math.PI * 2;
     game.particles.push({
@@ -340,13 +400,15 @@ function offerPet() {
       life: 1.4,
       max: 1.4,
       size: 0.05,
-      color: [0.8, 1.0, 0.9],
+      color: pet.golden ? GOLDEN.trim : [0.8, 1.0, 0.9],
       glow: 0.9,
       gravity: -0.4,
     });
   }
+  if (pet.golden) sound.gold();
   sound.offer(game.offered);
-  hud.toast(`${BY_ID[pet.kind].pet} offered — ${game.offered} / ${WORLD.goal}`, 2.2);
+  const name = pet.golden ? GOLDEN.name : BY_ID[pet.kind].pet;
+  hud.toast(`${name} offered — ${game.offered} / ${WORLD.goal}`, 2.4);
   if (game.offered >= WORLD.goal) winRun();
 }
 
@@ -408,11 +470,13 @@ function updatePlaying(dt) {
   pets.update(dt, player);
 
   const sky = skyForTime(game.clock);
+  spawnSleepZs(sky.night);
+
   game.nearHearth = nearHearth();
   if (game.nearHearth) {
     game.warmth += 15 * dt;
   } else {
-    const heat = Math.min(6.2, pets.total() * 0.145);
+    const heat = Math.min(6.2, pets.paradeWarmth() * 0.145);
     const chill = sky.night * 5.5;
     game.warmth += (heat + (1 - sky.night) * 1.7 - chill) * dt;
   }
@@ -433,6 +497,7 @@ function updateHud() {
     phase: phaseName(game.clock),
     day: game.day,
     pets: pets.total(),
+    golden: pets.goldenCount(),
     nearHearth: game.nearHearth,
     targetPet: game.targetPet,
   });

@@ -1,9 +1,9 @@
 {
   "game": "Cube Pets",
-  "note": "Staged with the game's own ?shot= scenes at seed 7, then captured from desktop Chrome.",
+  "note": "Staged with the game's own ?shot= scenes at seed 7, then captured from desktop Chrome at 1280x720 JPEG.",
   "shots": [
     { "name": "1-title.jpg", "query": "?shot=start&seed=7", "shows": "title card over the floating island at dusk" },
-    { "name": "2-parade.jpg", "query": "?shot=play&seed=7", "shows": "the pet parade, HUD and a bloom-and-cloud gate" },
+    { "name": "2-parade.jpg", "query": "?shot=play&seed=7", "shows": "golden hour on the slate plateau: a parade of pets with golden Sparklings in the line, the Hearth, and the full HUD" },
     { "name": "3-hearth.jpg", "query": "?shot=end&seed=7", "shows": "the singing Hearth at night with the win screen" }
   ]
 }
